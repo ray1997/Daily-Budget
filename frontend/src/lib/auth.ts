@@ -59,41 +59,6 @@ export async function completeOidcLogin(code: string) {
   sessionStorage.removeItem(verifierKey);
 }
 
-
-export interface SessionUser {
-  name: string;
-  email: string;
-  avatarUrl: string;
-}
-
-export function getSessionUser(): SessionUser | null {
-  const token = getToken();
-  if (!token) return null;
-
-  const payload = parseJwtPayload(token);
-  if (!payload) return null;
-
-  const name = (payload['name'] as string | undefined) || 'Budget user';
-  const email = (payload['email'] as string | undefined) || '';
-  const picture = (payload['picture'] as string | undefined) || (payload['avatar'] as string | undefined) || '';
-
-  return { name, email, avatarUrl: picture };
-}
-
-function parseJwtPayload(token: string): Record<string, unknown> | null {
-  const parts = token.split('.');
-  if (parts.length < 2) return null;
-
-  try {
-    const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
-    const padded = base64 + '='.repeat((4 - (base64.length % 4)) % 4);
-    const json = atob(padded);
-    return JSON.parse(json) as Record<string, unknown>;
-  } catch {
-    return null;
-  }
-}
-
 async function discoverAuthorizationEndpoint(oidcAuthority: string): Promise<string> {
   const response = await fetch(`${oidcAuthority.replace(/\/$/, '')}/.well-known/openid-configuration`);
   if (!response.ok) throw new Error('Could not load OIDC discovery document.');
