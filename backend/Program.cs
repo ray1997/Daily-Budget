@@ -11,7 +11,7 @@ builder.Services.AddControllers().AddJsonOptions(options => options.JsonSerializ
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 builder.Services.AddDbContext<BudgetDbContext>(options =>
-    options.UseSqlite(builder.Configuration.GetConnectionString("Default") ?? "Data Source=/data/daily-budget.db"));
+    options.UseNpgsql(builder.Configuration.GetConnectionString("Default") ?? "Host=postgres;Database=price_signs;Username=price_signs;Password=price_signs"));
 builder.Services.AddHttpClient<OidcService>();
 builder.Services.AddScoped<TokenService>();
 builder.Services.AddScoped<BudgetCalculator>();

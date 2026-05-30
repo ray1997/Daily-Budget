@@ -18,7 +18,9 @@ export function logout() {
 export async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> {
   const token = getToken();
   const headers = new Headers(options.headers);
-  headers.set('Content-Type', 'application/json');
+  const hasBody = options.body !== undefined && options.body !== null;
+  const isFormData = typeof FormData !== 'undefined' && options.body instanceof FormData;
+  if (hasBody && !isFormData && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
   if (token) headers.set('Authorization', `Bearer ${token}`);
   const { apiBase } = await getRuntimeConfig();
   const response = await fetch(`${apiBase}${path}`, { ...options, headers });
@@ -26,7 +28,9 @@ export async function apiFetch<T>(path: string, options: RequestInit = {}): Prom
     throw new Error(await response.text() || response.statusText);
   }
   if (response.status === 204) return undefined as T;
-  return response.json() as Promise<T>;
+  const contentType = response.headers.get('Content-Type') ?? '';
+  if (contentType.includes('application/json')) return response.json() as Promise<T>;
+  return response.blob() as Promise<T>;
 }
 
 export async function beginOidcLogin() {
