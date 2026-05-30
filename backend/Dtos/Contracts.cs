@@ -31,3 +31,51 @@ public sealed record DashboardDto(
     decimal ProjectedRemaining,
     IReadOnlyList<AllowancePointDto> AllowanceHistory,
     IReadOnlyList<TransactionDto> Transactions);
+
+public sealed record ImportStatusDto(DateTimeOffset? ImportedAt, int RowsProcessed);
+public sealed record InfoStatusDto(
+    ImportStatusDto? LocationImport,
+    ImportStatusDto? PriceImport,
+    ImportStatusDto? StockImport,
+    int ProductCount,
+    int SignCount,
+    int OpenReprintCount,
+    int OpenRepairCount);
+
+public sealed record ImportResultDto(string ImportType, int RowsProcessed, DateTimeOffset ImportedAt);
+
+public sealed record VerifyItemDto(
+    Guid SignId,
+    string Sku,
+    string? PrimaryBarcode,
+    string ProductName,
+    string? ProductModel,
+    string? Brand,
+    string Location,
+    decimal? CurrentPrice,
+    DateOnly? PromotionStartDate,
+    DateOnly? PromotionEndDate,
+    SignType SignType,
+    int SignQuantity,
+    bool NeedsVerification);
+
+public sealed record VerifyActionRequest(VerificationStatus Status, string? Comment);
+public sealed record PromotionRequest(DateOnly? PromotionStartDate, DateOnly? PromotionEndDate);
+public sealed record SignUpdateRequest(SignType SignType, int Quantity);
+
+public sealed record RepairRequestDto(Guid Id, string Sku, string Location, SignType SignType, string Notes, string? PhotoFileName, WorkTaskStatus Status, DateTimeOffset CreatedAt);
+public sealed record RepairCreateRequest(string Sku, string Location, SignType SignType, string? Notes, string? PhotoFileName);
+
+public sealed record ReprintRequestDto(
+    Guid Id,
+    string Sku,
+    string Location,
+    string? PrimaryBarcode,
+    string ProductName,
+    SignType SignType,
+    int Quantity,
+    string Reason,
+    WorkTaskStatus Status,
+    DateTimeOffset CreatedAt);
+
+public sealed record ExportJobDto(int FileNumber, int TotalQuantity, string DownloadUrl);

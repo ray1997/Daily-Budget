@@ -1,40 +1,54 @@
-export type TransactionType = 'Expense' | 'Income' | 0 | 1;
-export type SalaryCycleMode = 'FixedDate' | 'Biweekly' | 'LastWeekdayOfMonth' | 0 | 1 | 2;
+export type SignType = 'None' | 'A3Full' | 'A4FullLandscape' | 'A4QuarterLandscape' | 'A4QuarterPortrait' | 'A416SplitPortrait' | 'A432SplitPortrait';
+export type VerificationStatus = 'Correct' | 'WrongPrice' | 'WrongPromotionDate' | 'MissingSign' | 'DamagedSign';
+export type TaskStatus = 'Open' | 'Done';
 
-export interface TransactionDto {
+export interface ImportStatus { importedAt: string | null; rowsProcessed: number; }
+export interface InfoStatus {
+  locationImport: ImportStatus | null;
+  priceImport: ImportStatus | null;
+  stockImport: ImportStatus | null;
+  productCount: number;
+  signCount: number;
+  openReprintCount: number;
+  openRepairCount: number;
+}
+
+export interface VerifyItem {
+  signId: string;
+  sku: string;
+  primaryBarcode: string | null;
+  productName: string;
+  productModel: string | null;
+  brand: string | null;
+  location: string;
+  currentPrice: number | null;
+  promotionStartDate: string | null;
+  promotionEndDate: string | null;
+  signType: SignType;
+  signQuantity: number;
+  needsVerification: boolean;
+}
+
+export interface ReprintRequest {
   id: string;
-  amount: number;
-  note: string;
-  timestamp: string;
-  transactionDate: string;
-  type: TransactionType;
+  sku: string;
+  location: string;
+  primaryBarcode: string | null;
+  productName: string;
+  signType: SignType;
+  quantity: number;
+  reason: string;
+  status: TaskStatus;
+  createdAt: string;
 }
 
-export interface CycleDto {
+export interface RepairRequest {
   id: string;
-  startingBalance: number;
-  startDate: string;
-  nextSalaryDate: string;
-  salaryCycleMode: SalaryCycleMode;
-  fixedSalaryDay?: number;
-  biweeklyAnchorDate?: string;
-  lastWeekday?: number;
-  currencySymbol: string;
-}
-
-export interface AllowancePointDto {
-  date: string;
-  dailyAllowance: number;
-}
-
-export interface DashboardDto {
-  cycle: CycleDto | null;
-  remainingMoney: number;
-  daysUntilSalary: number;
-  dailyBudget: number;
-  spentToday: number;
-  todayProgressPercent: number;
-  projectedRemaining: number;
-  allowanceHistory: AllowancePointDto[];
-  transactions: TransactionDto[];
+  sku: string;
+  location: string;
+  signType: SignType;
+  notes: string;
+  photoFileName: string | null;
+  status: TaskStatus;
+  createdAt: string;
 }

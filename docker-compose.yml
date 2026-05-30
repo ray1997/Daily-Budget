@@ -1,4 +1,19 @@
 services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-price_signs}
+      POSTGRES_USER: ${POSTGRES_USER:-price_signs}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-price_signs}
+    volumes:
+      - price-sign-postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
   backend:
     build:
       context: ./backend
@@ -7,9 +22,9 @@ services:
     environment:
       ASPNETCORE_ENVIRONMENT: Production
       FrontendOrigin: ${FRONTEND_ORIGIN:-http://localhost:5173}
-      ConnectionStrings__Default: Data Source=/data/daily-budget.db
-      Jwt__Issuer: ${JWT_ISSUER:-DailyBudget}
-      Jwt__Audience: ${JWT_AUDIENCE:-DailyBudgetFrontend}
+      ConnectionStrings__Default: Host=postgres;Port=5432;Database=${POSTGRES_DB:-price_signs};Username=${POSTGRES_USER:-price_signs};Password=${POSTGRES_PASSWORD:-price_signs}
+      Jwt__Issuer: ${JWT_ISSUER:-PriceSigns}
+      Jwt__Audience: ${JWT_AUDIENCE:-PriceSignsFrontend}
       Jwt__SigningKey: ${JWT_SIGNING_KEY:-replace-with-at-least-32-characters-for-production}
       Jwt__SessionDays: ${JWT_SESSION_DAYS:-14}
       Oidc__Authority: ${OIDC_AUTHORITY:-}
@@ -18,8 +33,9 @@ services:
       Oidc__Scopes: ${OIDC_SCOPES:-openid profile email}
     ports:
       - "5000:5000"
-    volumes:
-      - daily-budget-data:/data
+    depends_on:
+      postgres:
+        condition: service_healthy
     restart: unless-stopped
 
   frontend:
@@ -38,4 +54,4 @@ services:
     restart: unless-stopped
 
 volumes:
-  daily-budget-data:
+  price-sign-postgres:
