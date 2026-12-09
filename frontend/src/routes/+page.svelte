@@ -1,9 +1,21 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { apiFetch, beginOidcLogin, getToken, logout } from '$lib/auth';
-  import type { DashboardDto, TransactionDto } from '$lib/types';
+  import type { StoredUser } from '$lib/auth';
+  import { getCurrentUser } from '$lib/user';
+  import { applyTheme, getTheme } from '$lib/theme';
+  import type { Theme } from '$lib/theme';
+  import { applyCorners, getCorners } from '$lib/corners';
+  import type { CornerStyle } from '$lib/corners';
+  import AccountBadge from '$lib/components/AccountBadge.svelte';
+  import AllowanceChart from '$lib/components/AllowanceChart.svelte';
+  import Icon from '$lib/components/Icon.svelte';
+  import type { DashboardDto, TransactionDto, TransactionType } from '$lib/types';
 
   let dashboard: DashboardDto | null = null;
+  let currentUser: StoredUser | null = null;
+  let theme: Theme = 'light';
+  let corners: CornerStyle = 'rounded';
   let loading = true;
   let error = '';
   let amount = '';
@@ -22,7 +34,12 @@
 
   const today = new Date().toISOString().slice(0, 10);
 
-  onMount(load);
+  onMount(() => {
+    theme = getTheme();
+    corners = getCorners();
+    currentUser = getCurrentUser();
+    void load();
+  });
 
   async function load() {
     loading = true;
@@ -56,7 +73,7 @@
     editAmount = String(transaction.amount);
     editNote = transaction.note;
     editDate = transaction.transactionDate;
-    editType = String(transaction.type);
+    editType = isIncome(transaction.type) ? 'Income' : 'Expense';
   }
 
   async function saveEdit() {
@@ -91,132 +108,271 @@
     await load();
   }
 
+  async function startFreshCycle(balance: string, salaryDate: string) {
+    const salaryCycle = dashboard?.cycle;
+    await apiFetch('/api/cycles', {
+      method: 'POST',
+      body: JSON.stringify({
+        startingBalance: Number(balance),
+        startDate: today,
+        nextSalaryDate: salaryDate || salaryCycle?.nextSalaryDate || null,
+        salaryCycleMode: salaryCycle?.salaryCycleMode ?? 'FixedDate',
+        fixedSalaryDay: salaryCycle?.fixedSalaryDay ?? 1,
+        biweeklyAnchorDate: salaryDate || salaryCycle?.biweeklyAnchorDate || null,
+        lastWeekday: salaryCycle?.lastWeekday ?? 5,
+        currencySymbol: salaryCycle?.currencySymbol ?? cycleCurrency
+      })
+    });
+    await load();
+  }
+
+  function changeTheme(next: Theme) {
+    theme = next;
+    applyTheme(next);
+  }
+
+  function changeCorners(next: CornerStyle) {
+    corners = next;
+    applyCorners(next);
+  }
+
+  function handleLogout() {
+    logout();
+    currentUser = null;
+    dashboard = null;
+    error = '';
+  }
+
+  function isIncome(value: TransactionType): boolean {
+    return value === 'Income' || value === 1;
+  }
+
   function money(value: number | undefined) {
     return `${Number(value ?? 0).toLocaleString(undefined, { maximumFractionDigits: 2 })}${dashboard?.cycle?.currencySymbol ?? cycleCurrency}`;
   }
 
-  $: progressColor = (dashboard?.todayProgressPercent ?? 0) >= 100 ? 'bg-red-400' : (dashboard?.todayProgressPercent ?? 0) >= 75 ? 'bg-amber-400' : 'bg-emerald-400';
-  $: graphPoints = dashboard?.allowanceHistory?.length
-    ? dashboard.allowanceHistory.map((point, index, all) => {
-        const values = all.map((p) => p.dailyAllowance);
-        const min = Math.min(...values);
-        const max = Math.max(...values);
-        const x = all.length === 1 ? 0 : (index / (all.length - 1)) * 300;
-        const y = 120 - ((point.dailyAllowance - min) / Math.max(1, max - min)) * 100;
-        return `${x},${y}`;
-      }).join(' ')
-    : '';
+  function moneyPrefix(value: number | undefined) {
+    return `${dashboard?.cycle?.currencySymbol ?? cycleCurrency}${Number(value ?? 0).toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
+  }
+
+  function formatDate(value: string | undefined) {
+    if (!value) return '—';
+    const date = new Date(`${value}T00:00:00`);
+    if (Number.isNaN(date.getTime())) return value;
+    const dd = String(date.getDate()).padStart(2, '0');
+    const mm = String(date.getMonth() + 1).padStart(2, '0');
+    return `${dd}/${mm}/${date.getFullYear()}`;
+  }
+
+  $: todayProgress = Math.min(100, Math.max(0, dashboard?.todayProgressPercent ?? 0));
+  $: overBudget = (dashboard?.todayProgressPercent ?? 0) > 100;
 </script>
 
-<main class="min-h-screen bg-calm-50 pb-36 text-slate-800">
-  <div class="mx-auto flex max-w-md flex-col gap-4 p-4">
-    <header class="flex items-center justify-between py-2">
-      <div>
-        <p class="text-sm text-slate-500">Simple Survival</p>
-        <h1 class="text-2xl font-bold text-calm-700">Daily Budget</h1>
+<main class="min-h-screen bg-base pb-56 text-ink">
+  <div class="mx-auto flex max-w-md flex-col gap-3.5 p-4">
+    <header class="flex items-center justify-between gap-3 py-2">
+      <div class="flex min-w-0 items-center gap-2.5">
+        <span class="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-brand text-brand-ink shadow-card">
+          <Icon name="wallet" size={20} />
+        </span>
+        <h1 class="truncate text-xl font-semibold tracking-tight text-ink">Daily budget</h1>
       </div>
       {#if getToken()}
-        <button class="rounded-full bg-white px-4 py-2 text-sm shadow-sm" on:click={() => { logout(); dashboard = null; }}>Log out</button>
+        <AccountBadge
+          name={currentUser?.name ?? 'Budget user'}
+          email={currentUser?.email ?? ''}
+          {theme}
+          {corners}
+          remainingMoney={dashboard?.remainingMoney}
+          nextSalaryDate={dashboard?.cycle?.nextSalaryDate ?? ''}
+          showFreshBaseline={Boolean(dashboard?.cycle)}
+          onThemeChange={changeTheme}
+          onCornersChange={changeCorners}
+          onFreshBaseline={startFreshCycle}
+          onLogout={handleLogout}
+        />
       {/if}
     </header>
 
     {#if !getToken()}
-      <section class="rounded-3xl bg-white p-6 shadow-sm">
-        <h2 class="text-xl font-semibold">Know what is safe to spend today.</h2>
-        <p class="mt-2 text-slate-500">A calm, low-friction tracker for getting to the next salary.</p>
-        <button class="mt-6 w-full rounded-2xl bg-calm-700 px-4 py-3 font-semibold text-white" on:click={beginOidcLogin}>Login with OIDC</button>
+      <section class="card p-6">
+        <div class="mb-4 grid h-11 w-11 place-items-center rounded-2xl bg-accent-soft text-accent">
+          <Icon name="wallet" size={22} />
+        </div>
+        <h2 class="text-xl font-semibold text-ink">Know what is safe to spend today.</h2>
+        <p class="mt-2 text-sm text-muted">A calm, low-friction tracker for getting to the next salary.</p>
+        <button class="btn-primary mt-6 w-full" onclick={beginOidcLogin}>
+          <Icon name="person" size={18} />
+          Login with OIDC
+        </button>
       </section>
     {:else if loading}
-      <p class="rounded-3xl bg-white p-6 shadow-sm">Loading your budget…</p>
+      <p class="card flex items-center gap-2.5 p-6 text-sm text-muted">
+        <Icon name="refresh" size={18} class="animate-spin text-accent" />
+        Loading your budget…
+      </p>
     {:else if error}
-      <p class="rounded-3xl bg-red-50 p-6 text-red-700">{error}</p>
+      <div class="card flex items-start gap-3 p-5 text-danger">
+        <Icon name="warning" size={20} class="mt-0.5 shrink-0" />
+        <p class="text-sm font-medium">{error}</p>
+      </div>
     {:else if !dashboard?.cycle}
-      <section class="rounded-3xl bg-white p-6 shadow-sm">
-        <h2 class="text-xl font-semibold">Start fresh</h2>
-        <p class="mt-1 text-sm text-slate-500">Set the money you actually have now. No guilt, just a new baseline.</p>
+      <section class="card p-6">
+        <h2 class="flex items-center gap-2 text-xl font-semibold text-ink">
+          <Icon name="refresh" size={20} class="text-accent" />
+          Start fresh
+        </h2>
+        <p class="mt-1 text-sm text-muted">Set the money you actually have now. No guilt, just a new baseline.</p>
         <div class="mt-4 grid gap-3">
-          <input class="rounded-2xl border p-3" bind:value={cycleBalance} inputmode="decimal" placeholder="Current money" />
-          <input class="rounded-2xl border p-3" bind:value={cycleSalaryDate} type="date" aria-label="Next salary date" />
-          <select class="rounded-2xl border p-3" bind:value={cycleMode}>
+          <input class="field" bind:value={cycleBalance} inputmode="decimal" placeholder="Current money" />
+          <input class="field" bind:value={cycleSalaryDate} type="date" aria-label="Next salary date" />
+          <select class="field" bind:value={cycleMode}>
             <option>FixedDate</option>
             <option>Biweekly</option>
             <option>LastWeekdayOfMonth</option>
           </select>
-          <input class="rounded-2xl border p-3" bind:value={cycleFixedDay} inputmode="numeric" placeholder="Salary day, e.g. 1" />
-          <input class="rounded-2xl border p-3" bind:value={cycleCurrency} placeholder="Currency symbol" />
-          <button class="rounded-2xl bg-calm-700 p-3 font-semibold text-white" on:click={startCycle}>Begin cycle</button>
+          <input class="field" bind:value={cycleFixedDay} inputmode="numeric" placeholder="Salary day, e.g. 1" />
+          <input class="field" bind:value={cycleCurrency} placeholder="Currency symbol" />
+          <button class="btn-primary" onclick={startCycle}>
+            <Icon name="checkmark" size={18} />
+            Begin cycle
+          </button>
         </div>
       </section>
     {:else}
-      <section class="rounded-3xl bg-white p-5 shadow-sm">
-        <p class="text-sm text-slate-500">Remaining Money</p>
-        <p class="text-4xl font-bold text-calm-700">{money(dashboard.remainingMoney)}</p>
-        <div class="mt-4 grid grid-cols-2 gap-3 text-sm">
-          <div class="rounded-2xl bg-calm-50 p-3"><p class="text-slate-500">Salary in</p><p class="text-xl font-semibold">{dashboard.daysUntilSalary} days</p></div>
-          <div class="rounded-2xl bg-calm-50 p-3"><p class="text-slate-500">Daily budget</p><p class="text-xl font-semibold">{money(dashboard.dailyBudget)}</p></div>
-          <div class="rounded-2xl bg-calm-50 p-3"><p class="text-slate-500">Salary date</p><p class="font-semibold">{dashboard.cycle.nextSalaryDate}</p></div>
-          <div class="rounded-2xl bg-calm-50 p-3"><p class="text-slate-500">Projection</p><p class="font-semibold">{money(dashboard.projectedRemaining)}</p></div>
+      <section class="card p-5">
+        <p class="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.12em] text-muted">
+          <Icon name="money" size={14} />
+          Remaining money
+        </p>
+        <p class="mt-2 text-4xl font-bold tracking-tight text-accent">{money(dashboard.remainingMoney)}</p>
+        <div class="mt-4 grid grid-cols-2 gap-2.5 text-sm">
+          <div class="rounded-2xl bg-raised p-3">
+            <p class="flex items-center gap-1.5 text-xs font-medium text-muted">
+              <Icon name="calendar" size={14} />
+              Salary:
+            </p>
+            <p class="mt-1 text-lg font-semibold text-ink">{dashboard.daysUntilSalary} days</p>
+            <p class="mt-0.5 text-xs text-muted">{formatDate(dashboard.cycle.nextSalaryDate)}</p>
+          </div>
+          <div class="rounded-2xl bg-raised p-3">
+            <p class="flex items-center gap-1.5 text-xs font-medium text-muted">
+              <Icon name="wallet" size={14} />
+              Daily budget:
+            </p>
+            <p class="mt-1 text-lg font-semibold text-ink">{moneyPrefix(dashboard.dailyBudget)}</p>
+          </div>
         </div>
       </section>
 
-      <section class="rounded-3xl bg-white p-5 shadow-sm">
-        <div class="mb-2 flex justify-between text-sm"><span>Today</span><span>{money(dashboard.spentToday)} / {money(dashboard.dailyBudget)} ({dashboard.todayProgressPercent}%)</span></div>
-        <div class="h-4 overflow-hidden rounded-full bg-slate-100"><div class={`h-full ${progressColor}`} style={`width: ${Math.min(100, dashboard.todayProgressPercent)}%`}></div></div>
-      </section>
-
-      <section class="rounded-3xl bg-white p-5 shadow-sm">
-        <h2 class="font-semibold">Daily allowance drift</h2>
-        <svg viewBox="0 0 300 130" class="mt-3 h-36 w-full overflow-visible">
-          <polyline fill="none" stroke="#4a9b92" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" points={graphPoints} />
-        </svg>
-      </section>
-
-      <section class="rounded-3xl bg-white p-5 shadow-sm">
-        <div class="mb-3 flex items-center justify-between">
-          <h2 class="font-semibold">Recent transactions</h2>
+      <section class="card p-5">
+        <div class="mb-2 flex items-center justify-between gap-3 text-sm">
+          <span class="font-medium text-ink">Today</span>
+          <span class="text-muted">
+            {money(dashboard.spentToday)} / {money(dashboard.dailyBudget)}
+            <span class={`font-semibold ${overBudget ? 'text-danger' : 'text-ink'}`}>({dashboard.todayProgressPercent}%)</span>
+          </span>
         </div>
-        <div class="grid gap-3">
-          {#each dashboard.transactions as transaction}
-            <article class="rounded-2xl border border-slate-100 p-3">
-              {#if editId === transaction.id}
-                <div class="grid gap-2">
-                  <select class="rounded-xl border p-2" bind:value={editType}><option>Expense</option><option>Income</option></select>
-                  <input class="rounded-xl border p-2" bind:value={editAmount} inputmode="decimal" />
-                  <input class="rounded-xl border p-2" bind:value={editNote} placeholder="Note" />
-                  <input class="rounded-xl border p-2" bind:value={editDate} type="date" />
-                  <div class="flex gap-2"><button class="flex-1 rounded-xl bg-calm-700 p-2 text-white" on:click={saveEdit}>Save</button><button class="flex-1 rounded-xl bg-slate-100 p-2" on:click={() => editId = null}>Cancel</button></div>
-                </div>
-              {:else}
-                <div class="flex items-start justify-between gap-3">
-                  <div><p class="font-semibold">{transaction.type === 'Income' ? '+' : '-'}{money(transaction.amount)}</p><p class="text-sm text-slate-500">{transaction.note || 'No note'} · {transaction.transactionDate}</p></div>
-                  <div class="flex gap-2"><button class="text-sm text-calm-700" on:click={() => startEdit(transaction)}>Edit</button><button class="text-sm text-red-500" on:click={() => deleteTransaction(transaction.id)}>Delete</button></div>
-                </div>
-              {/if}
-            </article>
-          {/each}
+        <div class="h-3 overflow-hidden rounded-full bg-raised">
+          <div
+            class={`h-full rounded-full transition-all duration-500 ${overBudget ? 'bg-danger' : 'bg-accent'}`}
+            style={`width: ${todayProgress}%`}
+          ></div>
         </div>
       </section>
 
-      <section class="rounded-3xl bg-white p-5 shadow-sm">
-        <h2 class="font-semibold">Fresh baseline</h2>
-        <p class="mt-1 text-sm text-slate-500">If you missed days or want a reset, set your actual money now and begin a clean cycle.</p>
-        <div class="mt-3 grid gap-2">
-          <input class="rounded-2xl border p-3" bind:value={cycleBalance} placeholder={String(dashboard.remainingMoney)} inputmode="decimal" />
-          <input class="rounded-2xl border p-3" bind:value={cycleSalaryDate} type="date" aria-label="New salary date" />
-          <button class="rounded-2xl bg-slate-100 p-3 font-semibold text-calm-700" on:click={startCycle}>Start fresh cycle</button>
-        </div>
+      <section class="card p-5">
+        <h2 class="flex items-center gap-2 text-sm font-semibold text-ink">
+          <Icon name="arrow-trending" size={16} class="text-muted" />
+          Daily allowance drift
+        </h2>
+        <AllowanceChart points={dashboard.allowanceHistory} currencySymbol={dashboard.cycle.currencySymbol} />
+      </section>
+
+      <section class="card p-5">
+        <h2 class="mb-3 flex items-center gap-2 text-sm font-semibold text-ink">
+          <Icon name="receipt" size={16} class="text-muted" />
+          Recent transactions
+        </h2>
+
+        {#if dashboard.transactions.length === 0}
+          <p class="rounded-2xl border border-dashed border-line p-4 text-center text-sm text-muted">Nothing logged yet.</p>
+        {:else}
+          <div class="grid grid-cols-1 gap-2.5">
+            {#each dashboard.transactions as transaction}
+              <article class="min-w-0 rounded-2xl border border-line p-3.5">
+                {#if editId === transaction.id}
+                  <div class="grid gap-2">
+                    <select class="field py-2 text-sm" bind:value={editType}>
+                      <option>Expense</option>
+                      <option>Income</option>
+                    </select>
+                    <input class="field py-2 text-sm" bind:value={editAmount} inputmode="decimal" aria-label="Amount" />
+                    <input class="field py-2 text-sm" bind:value={editNote} placeholder="Note" aria-label="Note" />
+                    <input class="field py-2 text-sm" bind:value={editDate} type="date" aria-label="Date" />
+                    <div class="flex gap-2">
+                      <button class="btn-primary flex-1 px-3 py-2 text-sm" onclick={saveEdit}>
+                        <Icon name="checkmark" size={16} />
+                        Save
+                      </button>
+                      <button class="btn-soft flex-1 px-3 py-2 text-sm" onclick={() => (editId = null)}>
+                        <Icon name="dismiss" size={16} />
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                {:else}
+                  <div class="flex items-start justify-between gap-3">
+                    <div class="min-w-0">
+                      <p class={`font-semibold ${isIncome(transaction.type) ? 'text-accent' : 'text-ink'}`}>
+                        {isIncome(transaction.type) ? '+' : '-'}{money(transaction.amount)}
+                      </p>
+                      <p class="mt-0.5 line-clamp-2 break-words text-sm text-muted">{transaction.note || 'No note'}</p>
+                      <p class="mt-0.5 text-xs text-muted">{transaction.transactionDate}</p>
+                    </div>
+                    <div class="flex shrink-0 items-center gap-0.5">
+                      <button class="icon-btn" title="Edit transaction" aria-label="Edit transaction" onclick={() => startEdit(transaction)}>
+                        <Icon name="edit" size={18} />
+                      </button>
+                      <button
+                        class="icon-btn hover:text-danger"
+                        title="Delete transaction"
+                        aria-label="Delete transaction"
+                        onclick={() => deleteTransaction(transaction.id)}
+                      >
+                        <Icon name="delete" size={18} />
+                      </button>
+                    </div>
+                  </div>
+                {/if}
+              </article>
+            {/each}
+          </div>
+        {/if}
       </section>
     {/if}
   </div>
 
   {#if getToken() && dashboard?.cycle}
-    <form class="fixed inset-x-0 bottom-0 mx-auto max-w-md rounded-t-3xl bg-white p-4 shadow-[0_-10px_35px_rgba(15,23,42,0.08)]" on:submit|preventDefault={addTransaction}>
+    <form
+      class="fixed inset-x-0 bottom-0 z-40 mx-auto max-w-md rounded-t-3xl border border-b-0 border-line bg-surface px-4 pt-4 pb-[calc(1rem+env(safe-area-inset-bottom))] shadow-float"
+      onsubmit={(event) => {
+        event.preventDefault();
+        void addTransaction();
+      }}
+    >
       <div class="flex gap-2">
-        <select class="w-24 rounded-2xl border p-3" bind:value={type}><option>Expense</option><option>Income</option></select>
-        <input class="min-w-0 flex-1 rounded-2xl border p-3 text-lg" bind:value={amount} inputmode="decimal" placeholder="Amount" />
+        <select class="field w-36 px-3 py-3" bind:value={type} aria-label="Transaction type">
+          <option>Expense</option>
+          <option>Income</option>
+        </select>
+        <input class="field min-w-0 flex-1 py-3 text-lg" bind:value={amount} inputmode="decimal" placeholder="Amount" aria-label="Amount" />
       </div>
-      <input class="mt-2 w-full rounded-2xl border p-3" bind:value={note} placeholder="Note (optional)" />
-      <button class="mt-2 w-full rounded-2xl bg-calm-700 p-3 font-semibold text-white">Save softly</button>
+      <input class="field mt-2" bind:value={note} placeholder="Note (optional)" aria-label="Note" />
+      <button class="btn-primary mt-2 w-full">
+        <Icon name="add" size={18} />
+        Add transaction
+      </button>
     </form>
   {/if}
 </main>

@@ -2,6 +2,12 @@ import { getRuntimeConfig } from './config';
 
 const tokenKey = 'daily-budget-token';
 const verifierKey = 'daily-budget-pkce-verifier';
+const userKey = 'daily-budget-user';
+
+export interface StoredUser {
+  name: string;
+  email: string;
+}
 
 export function getToken(): string | null {
   return localStorage.getItem(tokenKey);
@@ -11,8 +17,25 @@ export function setToken(token: string) {
   localStorage.setItem(tokenKey, token);
 }
 
+export function getStoredUser(): StoredUser | null {
+  try {
+    const raw = localStorage.getItem(userKey);
+    if (!raw) return null;
+    const user = JSON.parse(raw) as Partial<StoredUser>;
+    if (!user.name) return null;
+    return { name: user.name, email: user.email ?? '' };
+  } catch {
+    return null;
+  }
+}
+
+export function setStoredUser(user: StoredUser) {
+  localStorage.setItem(userKey, JSON.stringify(user));
+}
+
 export function logout() {
   localStorage.removeItem(tokenKey);
+  localStorage.removeItem(userKey);
 }
 
 export async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> {
@@ -51,11 +74,20 @@ export async function beginOidcLogin() {
 export async function completeOidcLogin(code: string) {
   const codeVerifier = sessionStorage.getItem(verifierKey);
   if (!codeVerifier) throw new Error('Missing PKCE verifier. Please start login again.');
-  const result = await apiFetch<{ token: string }>('/api/auth/oidc', {
+  const result = await apiFetch<{
+    token: string;
+    user?: { email?: string; displayName?: string };
+  }>('/api/auth/oidc', {
     method: 'POST',
     body: JSON.stringify({ code, codeVerifier, redirectUri: `${location.origin}/auth/callback` })
   });
   setToken(result.token);
+  if (result.user?.displayName || result.user?.email) {
+    setStoredUser({
+      name: result.user.displayName || result.user.email || 'Budget user',
+      email: result.user.email ?? ''
+    });
+  }
   sessionStorage.removeItem(verifierKey);
 }
 
